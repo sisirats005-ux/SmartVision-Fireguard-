@@ -1,0 +1,10 @@
+# Environment secrets — NEVER commit
+.env
+
+venv/
+__pycache__/
+*.pyc
+
+# Database
+database.db
+*.db

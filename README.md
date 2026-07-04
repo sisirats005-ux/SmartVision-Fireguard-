@@ -1,1 +1,0 @@
-# Smartvision-fireguard
