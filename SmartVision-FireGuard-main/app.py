@@ -22,7 +22,7 @@ from video_processor import VideoProcessor
 from auth import hash_password, verify_password, validate_password, generate_otp
 
 app = Flask(__name__)
-app.secret_key = os.environ.get('SECRET_KEY', 'change-me-in-production')
+app.secret_key = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
 app.config['PERMANENT_SESSION_LIFETIME'] = __import__('datetime').timedelta(days=1)
 
 # Email Configuration (for OTP)
@@ -155,9 +155,11 @@ def init_db():
     # Check if we have an admin user
     admin_email = os.environ.get('ADMIN_EMAIL', 'admin@example.com')
     c.execute('SELECT * FROM users WHERE email = ?', (admin_email,))
-    if not c.fetchone():
-        print(f"Initializing default admin user: {admin_email}")
-        admin_pass = os.environ.get('ADMIN_PASSWORD', 'admin123')
+    admin_pass = os.environ.get('ADMIN_PASSWORD')
+    if not admin_pass:
+        print("ADMIN_PASSWORD is not set; no admin account will be created.")
+    elif not c.fetchone():
+        print(f"Initializing admin user: {admin_email}")
         c.execute('INSERT INTO users (email, password_hash, role, is_verified) VALUES (?, ?, ?, 1)',
                   (admin_email, hash_password(admin_pass), 'Admin'))
     
