@@ -906,135 +906,8 @@ def confirm_delete_account():
 
 @app.route('/signup', methods=['GET', 'POST'])
 def signup():
-    """Render the signup page."""
-    if current_user.is_authenticated:
-        return redirect(url_for('monitoring'))
-
-    if request.method == 'POST':
-        email = request.form.get('email')
-        password = request.form.get('password')
-        role = 'User' # Default new signups to User
-
-        conn = get_db_connection()
-        c = conn.cursor()
-        c.execute('SELECT id FROM users WHERE email = ?', (email,))
-        if c.fetchone():
-            conn.close()
-            flash('Email already registered.')
-            return redirect(url_for('signup'))
-        
-        if not validate_password(password):
-            conn.close()
-            flash('Password must be at least 8 characters, include uppercase, lowercase, number, and special character.')
-            return redirect(url_for('signup'))
-        
-        pass_hash = hash_password(password)
-        otp = generate_otp()
-        expires_at = time.time() + 600 # 10 mins validity
-
-        # Upsert OTP
-        c.execute('''
-            INSERT INTO otps (email, otp, password_hash, role, expires_at) 
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(email) DO UPDATE SET 
-            otp=excluded.otp, password_hash=excluded.password_hash, expires_at=excluded.expires_at
-        ''', (email, otp, pass_hash, role, expires_at))
-        conn.commit()
-        conn.close()
-
-        # Try to send email, fallback to printing
-        try:
-            # Print debug information before sending
-            mail_username = app.config.get('MAIL_USERNAME')
-            mail_default_sender = app.config.get('MAIL_DEFAULT_SENDER')
-            mail_password_loaded = bool(app.config.get('MAIL_PASSWORD'))
-            mail_attached = 'mail' in app.extensions
-            print(f"[DEBUG] Attempting to send signup OTP email:")
-            print(f"  - MAIL_USERNAME: {mail_username}")
-            print(f"  - MAIL_DEFAULT_SENDER: {mail_default_sender}")
-            print(f"  - MAIL_PASSWORD Loaded: {mail_password_loaded}")
-            print(f"  - Recipient: {email}")
-            print(f"  - Mail instance attached to app: {mail_attached}")
-
-            if not mail_username:
-                print("[ERROR] Configuration Error: MAIL_USERNAME is empty or None. Cannot send email.")
-                flash('Could not send email due to configuration error.')
-                return redirect(url_for('verify_otp', email=email))
-
-            msg = Message(
-                subject='SmartVision FireGuard — Email Verification',
-                sender=mail_username,
-                recipients=[email]
-            )
-            print(f"  - Sender used in Message: {msg.sender}")
-            msg.body = f'Your verification code is: {otp}\n\nThis code expires in 10 minutes. Do not share it with anyone.'
-            msg.html = f'''
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SmartVision FireGuard — Email Verification</title>
-</head>
-<body style="margin:0;padding:0;background-color:#0b1120;font-family:'Inter',Arial,sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#0b1120;padding:20px 0;">
-    <tr>
-      <td align="center">
-        <table width="420" cellpadding="0" cellspacing="0" style="background-color:#111827;border:1px solid #1f2937;border-radius:10px;overflow:hidden;">
-
-          <!-- Header -->
-          <tr>
-            <td align="center" style="background:linear-gradient(135deg,#1e3a8a,#1e40af);padding:14px 28px;">
-              <h1 style="margin:0;color:#ffffff;font-size:16px;font-weight:700;">🔥 SmartVision FireGuard</h1>
-              <p style="margin:2px 0 0;color:#93c5fd;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;">AI Fire &amp; Smoke Detection System</p>
-            </td>
-          </tr>
-
-          <!-- Body -->
-          <tr>
-            <td style="padding:18px 28px;">
-              <h2 style="margin:0 0 6px;color:#f9fafb;font-size:14px;font-weight:600;">Verify your email</h2>
-              <p style="margin:0 0 12px;color:#9ca3af;font-size:12px;line-height:1.5;">
-                Enter this code to complete registration. Valid for <strong style="color:#e5e7eb;">10 minutes</strong>.
-              </p>
-
-              <!-- OTP Box -->
-              <div style="background:#1f2937;border:1px solid #374151;border-radius:8px;padding:12px;text-align:center;margin-bottom:12px;">
-                <p style="margin:0 0 2px;color:#6b7280;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;">Verification Code</p>
-                <p style="margin:0;color:#60a5fa;font-size:30px;font-weight:800;letter-spacing:0.3em;font-family:monospace;">{otp}</p>
-              </div>
-
-              <p style="margin:0;color:#6b7280;font-size:11px;">If you didn't request this, ignore this email.</p>
-            </td>
-          </tr>
-
-          <!-- Footer -->
-          <tr>
-            <td style="background-color:#0d1424;border-top:1px solid #1f2937;padding:10px 28px;text-align:center;">
-              <p style="margin:0;color:#4b5563;font-size:10px;letter-spacing:0.08em;text-transform:uppercase;">© 2026 SmartVision FireGuard</p>
-            </td>
-          </tr>
-
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>
-'''
-            mail.send(msg)
-            print(f"Sent OTP {otp} to {email}")
-            print("OTP email sent successfully")
-        except Exception as e:
-            import traceback
-            print(f"[ERROR] Signup OTP email failed: {repr(e)}")
-            traceback.print_exc()
-            print(f"OTP is: {otp}")
-            flash('Could not send email, check terminal for OTP in development.')
-
-        return redirect(url_for('verify_otp', email=email))
-
-    return render_template('signup.html')
+    """Self sign-up is turned off; visitors use the live demo instead."""
+    return redirect(url_for('index'))
 
 @app.route('/verify_otp', methods=['GET', 'POST'])
 def verify_otp():
@@ -1233,7 +1106,8 @@ def load_user(user_id):
 @app.route('/admin')
 @login_required
 def admin():
-    if current_user.role != 'Admin':
+    # Guests may look at the admin view; changing anything still needs a real admin
+    if current_user.role != 'Admin' and current_user.email != GUEST_EMAIL:
         return redirect(url_for('monitoring'))
     """Render the admin dashboard with active cameras."""
     conn = get_db_connection()
