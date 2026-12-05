@@ -42,7 +42,7 @@ login_manager.login_view = 'index'
 
 # Configuration
 app.config['VIDEO_PATH'] = Path(app.root_path) / 'static' / 'video' / 'cctv_demo_detection.mp4'
-app.config['MODEL_PATH'] = Path(app.root_path) / 'models' / 'best.pt'
+app.config['MODEL_PATH'] = Path(app.root_path) / 'models' / 'best.onnx'
 
 def resolve_data_dir() -> Path:
     """Resolve the persistent data directory based on environment."""
