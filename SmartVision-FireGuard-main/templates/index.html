@@ -42,7 +42,7 @@
         <p class="text-[11px] text-gray-400">SmartVision FireGuard Dashboard</p>
       </header>
 
-      <form action="/" method="POST" class="flex flex-col gap-2.5">
+      <form action="{{ url_for('login') }}" method="POST" class="flex flex-col gap-2.5">
         {% with messages = get_flashed_messages() %}
         {% if messages %}
         {% for message in messages %}
@@ -201,13 +201,9 @@
         </div>
       </form>
 
-      <!-- Guest access -->
-      <form action="{{ url_for('guest_login') }}" method="POST" class="mt-3">
-        <button type="submit"
-          class="w-full border border-blue-500 text-blue-400 hover:bg-blue-500 hover:text-white font-medium py-1.5 text-sm rounded-lg transition-colors">
-          View Live Demo (no login needed)
-        </button>
-      </form>
+      <div class="mt-3 text-center">
+        <a href="{{ url_for('index') }}" class="text-xs text-blue-500 hover:text-blue-400">Back to live view</a>
+      </div>
     </main>
   </div>
 
