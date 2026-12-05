@@ -163,6 +163,15 @@ def init_db():
         c.execute('INSERT INTO users (email, password_hash, role, is_verified) VALUES (?, ?, ?, 1)',
                   (admin_email, hash_password(admin_pass), 'Admin'))
     
+    # Optional demo user, for hosts where signup emails cannot be sent
+    demo_email = os.environ.get('DEMO_USER_EMAIL')
+    demo_pass = os.environ.get('DEMO_USER_PASSWORD')
+    if demo_email and demo_pass:
+        c.execute('SELECT id FROM users WHERE email = ?', (demo_email,))
+        if not c.fetchone():
+            c.execute('INSERT INTO users (email, password_hash, role, is_verified) VALUES (?, ?, ?, 1)',
+                      (demo_email, hash_password(demo_pass), 'User'))
+
     # Check if we have the default demo camera
     c.execute('SELECT * FROM cameras WHERE name = ?', ('Demo CCTV',))
     if not c.fetchone():
