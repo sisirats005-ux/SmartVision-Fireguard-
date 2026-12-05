@@ -166,8 +166,12 @@ def init_db():
     # Check if we have the default demo camera
     c.execute('SELECT * FROM cameras WHERE name = ?', ('Demo CCTV',))
     if not c.fetchone():
-        demo_path = str(Path(app.root_path) / 'static' / 'video' / 'cctv_demo_detection.mp4')
-        if Path(demo_path).exists():
+        root = Path(app.root_path)
+        demo_candidates = [root / 'static' / 'video' / 'cctv_demo_detection.mp4',
+                           root / '.data' / 'uploads' / '224517_medium.mp4']
+        demo = next((p for p in demo_candidates if p.exists()), None)
+        if demo:
+            demo_path = str(demo)
             print("Initializing default demo camera")
             # Get admin ID
             c.execute('SELECT id FROM users WHERE role = ? LIMIT 1', ('Admin',))
@@ -426,7 +430,6 @@ def send_otp_email(email, otp, subject, purpose_text):
   </table>
 </body></html>'''
             mail.send(msg)
-            print(f"Sent OTP {otp} to {email}")
             print("OTP email sent successfully")
             return True
     except Exception as e:
@@ -742,7 +745,7 @@ def forgot_password():
             conn.close()
             sent = send_otp_email(email, otp, 'Password Reset', 'password reset')
             if not sent:
-                flash(f'Could not send email. OTP (dev only): {otp}')
+                flash('Email service is unavailable. Please try again later.')
         flash('If that email is registered, an OTP has been sent.')
         return redirect(url_for('reset_password', email=email))
     return render_template('forgot_password.html')
@@ -798,7 +801,7 @@ def delete_account():
     conn.close()
     sent = send_otp_email(email, otp, 'Account Deletion Confirmation', 'account deletion')
     if not sent:
-        flash(f'Could not send email. OTP (dev only): {otp}')
+        flash('Email service is unavailable. Please try again later.')
     else:
         flash('An OTP has been sent to your email to confirm account deletion.')
     return redirect(url_for('confirm_delete_account'))
@@ -1322,7 +1325,9 @@ def delete_camera(cam_id):
 
             # Delete in a background thread after a delay so the streaming
             # HTTP connection has time to fully close and release the file handle
-            if file_path.name != 'cctv_demo_detection.mp4':
+            # Only remove user uploads, never the bundled demo videos
+            bundled = {'cctv_demo_detection.mp4', '224517_medium.mp4'}
+            if file_path.name not in bundled:
                 t = threading.Thread(target=_deferred_delete, args=(file_path,), daemon=True)
                 t.start()
                 
