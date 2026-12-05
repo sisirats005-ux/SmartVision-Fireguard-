@@ -335,10 +335,20 @@ def get_processor(cam_id, wait=False, wait_timeout=40.0):
 
 
 
-@app.route('/', methods=['GET', 'POST'])
+@app.route('/')
 def index():
-    """Render the home page / login."""
-    if current_user.is_authenticated:
+    """Open the user view directly; visitors who are not signed in become guests."""
+    if not current_user.is_authenticated:
+        return guest_login()
+    if current_user.role == 'Admin':
+        return redirect(url_for('admin'))
+    return redirect(url_for('monitoring'))
+
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    """Sign-in page for the admin and other accounts."""
+    if current_user.is_authenticated and current_user.email != GUEST_EMAIL:
         if current_user.role == 'Admin':
             return redirect(url_for('admin'))
         else:
@@ -359,7 +369,7 @@ def index():
         if user_row and verify_password(password, user_row['password_hash']):
             if user_row['role'] != role:
                 flash(f'Account is not registered as {role}.')
-                return redirect(url_for('index'))
+                return redirect(url_for('login'))
 
             if not user_row['is_verified']:
                 flash('Please verify your email first.')
@@ -808,7 +818,7 @@ def reset_password():
         conn.commit()
         conn.close()
         flash('Password reset successfully! Please log in.')
-        return redirect(url_for('index'))
+        return redirect(url_for('login'))
     return render_template('reset_password.html', email=email)
 
 
@@ -990,7 +1000,7 @@ def verify_otp():
                 except Exception as e:
                     print(f"Welcome email failed: {e}")
             flash('Email verified! You can now log in.')
-            return redirect(url_for('index'))
+            return redirect(url_for('login'))
         else:
             conn.close()
             flash('Incorrect OTP.')

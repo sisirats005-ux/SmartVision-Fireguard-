@@ -164,9 +164,10 @@
 
       <div class="flex gap-3 items-center">
         {% include '_view_switcher.html' %}
-        <a href="/logout"
-          class="px-4 py-2 border border-[#374151] rounded-lg text-sm text-gray-300 hover:bg-[#1f2937] hover:text-white transition-colors duration-150 shadow-sm flex items-center gap-2">
-          Logout
+        {% set is_guest = current_user.email == 'guest@demo.local' %}
+        <a href="{{ url_for('login') if is_guest else url_for('logout') }}"
+          class="px-4 py-2 border border-[#374151] rounded-lg text-sm text-gray-300 hover:bg-[#1f2937] hover:text-white transition-colors duration-150 shadow-sm flex items-center gap-2 whitespace-nowrap">
+          {{ 'Admin sign in' if is_guest else 'Logout' }}
         </a>
       </div>
     </header>
