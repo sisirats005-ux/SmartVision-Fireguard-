@@ -1,3 +1,4 @@
+import os
 import threading
 import time
 import datetime
@@ -9,16 +10,15 @@ import cv2
 import numpy as np
 
 try:
-    import torch
-    from ultralytics import YOLO
-    from ultralytics.engine.results import Boxes, Results
-    YOLO_AVAILABLE = True
+    from detector import Detector
+    DETECTOR_AVAILABLE = True
 except ImportError:
-    torch = None
-    YOLO = None
-    Boxes = None
-    Results = None
-    YOLO_AVAILABLE = False
+    Detector = None
+    DETECTOR_AVAILABLE = False
+
+# Keep memory and CPU use low enough for small hosts
+MAX_FRAME_WIDTH = int(os.environ.get('MAX_FRAME_WIDTH', '960'))
+MAX_FPS = float(os.environ.get('MAX_FPS', '10'))
 
 
 def merge_boxes(boxes: List[List[float]]) -> List[List[float]]:
@@ -82,7 +82,7 @@ class VideoProcessor:
         self.lock = threading.Condition()
 
         self.model = None
-        self.latest_result: Optional[Results] = None
+        self.latest_result: Optional[list] = None
         self.current_frame: Optional[np.ndarray] = None
 
         self.logs: deque = deque(maxlen=200)
@@ -114,12 +114,12 @@ class VideoProcessor:
         }
 
         # Lazy load the shared model if not already done
-        if model_path and YOLO_AVAILABLE:
+        if model_path and DETECTOR_AVAILABLE:
             with VideoProcessor._model_lock:
                 if VideoProcessor._shared_model is None:
                     try:
                         print(f"Loading shared model: {model_path}")
-                        VideoProcessor._shared_model = YOLO(model_path)
+                        VideoProcessor._shared_model = Detector(str(model_path))
                         
                         # Inspect and map classes once
                         if hasattr(VideoProcessor._shared_model, 'names'):
@@ -129,11 +129,6 @@ class VideoProcessor:
                                 if name.lower() == 'fire': VideoProcessor._fire_cls_id = idx
                                 if name.lower() == 'smoke': VideoProcessor._smoke_cls_id = idx
                         
-                        # Warm up
-                        VideoProcessor._shared_model.predict(
-                            source=np.zeros((640, 640, 3), dtype=np.uint8), 
-                            verbose=False, imgsz=640
-                        )
                     except Exception as e:
                         print(f"Shared model load error: {e}")
         
@@ -161,28 +156,25 @@ class VideoProcessor:
         """Unix timestamp in milliseconds for client-side local time rendering."""
         return int(time.time() * 1000)
 
-    def _process_detections(self, result: Results) -> Results:
-        if result.boxes is not None and len(result.boxes) > 0:
+    def _process_detections(self, detections: list, frame_shape) -> list:
+        if detections:
             print("Detection event received")
-
-        if result.boxes is None or len(result.boxes) == 0:
+        else:
             with self.lock:
                 self.inference_stats['fire_conf'] = 0.0
                 self.inference_stats['smoke_conf'] = 0.0
                 self.inference_stats['fire_area'] = 0.0
                 self.inference_stats['smoke_area'] = 0.0
-            return result
+            return []
 
         final_boxes = []
         boxes_by_class: Dict[int, List[List[float]]] = {}
 
-        img_h, img_w = result.orig_shape
+        img_h, img_w = frame_shape[:2]
         total_pixels = img_h * img_w
 
-        for box in result.boxes:
-            cls_id = int(box.cls[0].item())
-            data = box.xyxy[0].cpu().numpy().tolist() + [box.conf[0].item()]
-            boxes_by_class.setdefault(cls_id, []).append(data)
+        for det in detections:
+            boxes_by_class.setdefault(det[5], []).append(det[:5])
 
         max_fire_conf = 0.0
         max_smoke_conf = 0.0
@@ -194,7 +186,7 @@ class VideoProcessor:
 
             if merged_clusters:
                 largest = max(merged_clusters, key=lambda c: (c[2] - c[0]) * (c[3] - c[1]))
-                final_boxes.append(largest + [float(cls_id)])
+                final_boxes.append(largest + [cls_id])
 
                 conf = largest[4]
                 width = largest[2] - largest[0]
@@ -215,12 +207,7 @@ class VideoProcessor:
             self.inference_stats['fire_area'] = float(max_fire_area)
             self.inference_stats['smoke_area'] = float(max_smoke_area)
 
-        if final_boxes:
-            device = result.boxes.xyxy.device
-            tensor_data = torch.tensor(final_boxes, device=device)
-            result.boxes = Boxes(tensor_data, result.orig_shape)
-
-        return result
+        return final_boxes
 
     def _sample_temporal_window(self) -> None:
         now = time.time()
@@ -372,6 +359,9 @@ class VideoProcessor:
         cap = cv2.VideoCapture(str(self.video_path))
         fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
         interval = 1.0 / fps
+        # Show fewer frames while keeping normal playback speed
+        step = max(1, round(fps / MAX_FPS))
+        interval *= step
 
         try:
             while self.running:
@@ -402,10 +392,16 @@ class VideoProcessor:
                         })
                         self.passive_mode = False
 
+                for _ in range(step - 1):
+                    cap.grab()
                 success, frame = cap.read()
                 if not success:
                     cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                     continue
+
+                if frame.shape[1] > MAX_FRAME_WIDTH:
+                    ratio = MAX_FRAME_WIDTH / frame.shape[1]
+                    frame = cv2.resize(frame, None, fx=ratio, fy=ratio)
 
                 # Store raw frame for the inference thread to pick up
                 # We use a non-blocking check to update current_frame
@@ -414,7 +410,7 @@ class VideoProcessor:
                     result = self.latest_result
 
                 # Annotate using the MOST RECENT available AI result (might be a few frames old)
-                output = result.plot(img=frame) if result else frame
+                output = self.model.draw(frame, result) if result else frame
                 ret, buf = cv2.imencode('.jpg', output, [cv2.IMWRITE_JPEG_QUALITY, 70])
                 if ret:
                     with self.lock:
@@ -454,27 +450,20 @@ class VideoProcessor:
                 try:
                     t0 = time.time()
                     
-                    # YOLO.predict is NOT thread-safe on a single shared instance!
+                    # One inference at a time keeps memory use flat
                     with VideoProcessor._inference_lock:
                         # Optimization: Use imgsz=320 to significantly reduce CPU load
-                        results = self.model.predict(
-                            frame_to_process, 
-                            conf=self.conf_threshold, 
-                            iou=0.45, 
-                            imgsz=320, 
-                            verbose=False
-                        )
+                        detections = self.model.predict(
+                            frame_to_process, conf=self.conf_threshold, iou=0.45)
                     
                     latency = (time.time() - t0) * 1000
                     
-                    if results:
-                        # Process and update shared results
-                        processed_result = self._process_detections(results[0])
-                        with self.lock:
-                            self.latest_result = processed_result
-                            self.inference_stats['latency'] = int(latency)
-                        
-                        self._update_logs()
+                    processed = self._process_detections(detections, frame_to_process.shape)
+                    with self.lock:
+                        self.latest_result = processed
+                        self.inference_stats['latency'] = int(latency)
+
+                    self._update_logs()
                 except Exception as e:
                     print(f"Inference error: {e}")
             
