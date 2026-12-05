@@ -1,0 +1,10 @@
+{% if current_user.role == 'Admin' or current_user.email == 'guest@demo.local' %}
+<label class="flex items-center gap-2 text-xs text-gray-400 shrink-0">
+  View
+  <select aria-label="Switch view" onchange="window.location.href = this.value"
+    class="px-3 py-2 rounded-lg border border-[#374151] bg-[#1f2937] text-sm text-white cursor-pointer focus:outline-none focus:border-blue-500">
+    <option value="{{ url_for('monitoring') }}" {% if request.endpoint == 'monitoring' %}selected{% endif %}>User</option>
+    <option value="{{ url_for('admin') }}" {% if request.endpoint == 'admin' %}selected{% endif %}>Admin</option>
+  </select>
+</label>
+{% endif %}
