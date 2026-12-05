@@ -202,7 +202,7 @@ processors_initializing = set()
 processors_lock = threading.Lock()
 
 # Active monitoring client limiter
-MONITORING_MAX_CLIENTS = int(os.environ.get('MONITORING_MAX_CLIENTS', '10'))
+MONITORING_MAX_CLIENTS = int(os.environ.get('MONITORING_MAX_CLIENTS', '15'))
 MONITORING_CLIENT_TTL_SECONDS = int(os.environ.get('MONITORING_CLIENT_TTL_SECONDS', '180'))
 monitoring_clients = {}
 monitoring_clients_lock = threading.Lock()
@@ -374,6 +374,25 @@ def index():
             flash('Invalid email or password.')
 
     return render_template('index.html')
+
+GUEST_EMAIL = 'guest@demo.local'
+
+
+@app.route('/guest', methods=['POST'])
+def guest_login():
+    """Open the monitoring screen as a view-only guest, with no email or password."""
+    conn = get_db_connection()
+    c = conn.cursor()
+    # Random password that nobody knows, so the account is only reachable from here
+    c.execute('INSERT OR IGNORE INTO users (email, password_hash, role, is_verified) VALUES (?, ?, ?, 1)',
+              (GUEST_EMAIL, hash_password(secrets.token_urlsafe(32)), 'User'))
+    conn.commit()
+    c.execute('SELECT id FROM users WHERE email = ?', (GUEST_EMAIL,))
+    user_id = c.fetchone()[0]
+    conn.close()
+    login_user(User(user_id, GUEST_EMAIL, 'User', True))
+    return redirect(url_for('monitoring'))
+
 
 @app.route('/logout')
 @login_required
@@ -798,6 +817,8 @@ def reset_password():
 @login_required
 def delete_account():
     email = current_user.email
+    if email == GUEST_EMAIL:
+        return redirect(url_for('monitoring'))
     otp = generate_otp()
     expires_at = time.time() + 600
     conn = get_db_connection()

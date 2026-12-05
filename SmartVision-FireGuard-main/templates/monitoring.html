@@ -579,8 +579,10 @@
         <div class="flex flex-wrap items-center justify-center mt-4 md:mt-0 gap-6">
           <a href="/privacy" class="text-xs font-medium text-gray-500 hover:text-white transition-colors">Privacy</a>
           <a href="/terms" class="text-xs font-medium text-gray-500 hover:text-white transition-colors">Terms</a>
+          {% if current_user.email != 'guest@demo.local' %}
           <button onclick="openDeleteModal()"
             class="text-xs font-medium text-gray-500 hover:text-white transition-colors">Delete Account</button>
+          {% endif %}
           <span
             class="px-2 py-1 bg-[#1f2937] border border-[#374151] rounded text-[10px] font-bold text-gray-300 tracking-wide">v1.0.0</span>
         </div>
