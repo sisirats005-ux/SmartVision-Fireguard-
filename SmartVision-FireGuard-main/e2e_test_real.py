@@ -5,7 +5,7 @@ import sqlite3
 from pathlib import Path
 
 # Add project root to sys.path
-project_root = Path(r"c:\Users\VICTUS\Downloads\SmartVision-FireGuard-main (1)\SmartVision-FireGuard-main")
+project_root = Path(__file__).resolve().parent
 sys.path.insert(0, str(project_root))
 
 # Set environment variables for testing
